@@ -462,7 +462,7 @@ openapi-typescriptの告知には、こんな一節がありました。
 
 定義は、kanagataのテストと同じコミットに固定したものを使いました。通常の利用ケースよりも大きく、またパターンが多いサンプルだと思っています。
 
-| 定義 | ファイル | サイズ | `components.schemas` |
+| 定義 | ファイル | サイズ | `components.schemas` の数 |
 | --- | --- | --- | --- |
 | [GitHub REST API](https://github.com/github/rest-api-description/blob/2f8f80e47ea4d3292cf4e37ba9d9b25475e06140/descriptions/api.github.com/api.github.com.json) | `api.github.com.json` | 14.2MB | 1010 |
 | [Stripe API](https://github.com/stripe/openapi/blob/6360907ca278d6aecff118df90167e94aaba1437/openapi/spec3.json) | `spec3.json` | 8.3MB | 1538 |
@@ -497,10 +497,10 @@ kanagataは `typescript` をpeer dependencyに持ちません。機能を絞っ�
 
 生成された型は、4つとも `strict` かつ `skipLibCheck: false` の `tsc` でエラーなく通りました（Kubbの出力は拡張子なしでimportするので、`moduleResolution: bundler` で検査しました）。そのうえで、`components.schemas` の型を1つずつ、TypeScriptのcheckerで互いに代入できるかを調べました。
 
-| 定義 | openapi-typescriptと一致 | @hey-api/openapi-tsと一致 | Kubbと一致 |
-| --- | --- | --- | --- |
-| GitHub（1010） | 547（619） | 819（775） | 439（466） |
-| Stripe（1538） | 908（1196） | 1167（1102） | 908（1196） |
+| 定義 | `components.schemas` の数 | openapi-typescriptと一致 | @hey-api/openapi-tsと一致 | Kubbと一致 |
+| --- | --- | --- | --- | --- |
+| GitHub | 1010 | 547（619） | 819（775） | 439（466） |
+| Stripe | 1538 | 908（1196） | 1167（1102） | 908（1196） |
 
 括弧の外はkanagataの既定、括弧内は `--loose-nullable` を付けた場合です。既定では、前述した `nullable` の読み方の違いも加わります。GitHubのKubbの列は、型の名前の付け方が違って対応を取れなかった28個を除いています。Stripeでopenapi-typescriptとKubbの数が同じなのは、一致しない630個（括弧内では342個）がどちらも同じ型だったためです。どちらも、空のobject、`nullable`、`pattern`（後述）の扱いでkanagataと違います。
 
