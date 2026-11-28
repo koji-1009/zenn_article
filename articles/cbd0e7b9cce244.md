@@ -404,7 +404,7 @@ GitHubの定義に載っているDependabotアラートのレスポンス例で�
 
 `type` のない `nullable: true` には、openapi-typescriptも@hey-api/openapi-tsもKubbも `null` を足します。
 
-kanagataは0.3.0で、既定を仕様の文言どおりにしました。慣習どおりの読み方は、`--loose-nullable` で選べます。既定は仕様に従い、定義の書き方に合わせたいときはオプションで選ぶ、という形が一番健全だと考えました。
+kanagataは0.3.0で、既定を仕様の文言どおりにしました。慣習どおりの読み方は、`--loose-nullable` で選べます。既定は仕様に従い、定義の書き方に合わせたいときはオプションで選ぶルールで運用しています。
 
 ```sh
 kanagata generate openapi.json -o schema.d.ts --loose-nullable
