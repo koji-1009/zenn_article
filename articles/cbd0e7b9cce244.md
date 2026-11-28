@@ -316,6 +316,8 @@ function UserName({ id }: { id: number }) {
 
 hookの中にも、呼び出す側にも、型アサーションはありません。パスやパラメーターを間違えれば、`api.get` を直接呼ぶときと同じく型エラーになります。
 
+ただし、そのまま返すと、4xxや5xxも取得に成功したデータとしてキャッシュされ、TanStack Queryのリトライや `isError` は働きません。リトライや `error` を使いたいときは、`queryFn` の中で投げます。`if (res.status >= 500) throw res` なら5xxだけが `error` になり、4xxはこれまでどおり `status` で分岐できます。
+
 `if (!res.ok) throw res` で2xx以外を `error` に投げる形にもできますが、定義に書かれていない2xxも成功側に入るので、`data` は `unknown` になります（`OkResult` / `NotOkResult` という型も公開しています）。`2XX` か `default` が定義に書かれていれば、`data` に型が付きます。
 
 ## 設計で考えたこと
@@ -681,7 +683,7 @@ GitHubの `repository-rule-max-file-size` の `max_file_size` は、1から100�
 "max_file_size": { "type": "integer", "minimum": 1, "maximum": 100 }
 ```
 
-ほかの3つは、これを `number` にするので、`101` も代入できます。kanagataは、取りうる値が10万個未満の範囲なら、整数のunionにします（数字の並びで書くヘルパー型 `integers` を使い、短く出力します）。
+ほかの3つは、これを `number` にするので、`101` も代入できます。kanagataは、連続する整数が99,999個までの範囲なら、整数のunionにします（数字の並びで書くヘルパー型 `integers` を使い、短く出力します）。`multipleOf` で間が空く場合は、10,000個までを値のunionにします。
 
 ```ts
 const rule: schemas["repository-rule-max-file-size"] = {
