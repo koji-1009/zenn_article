@@ -360,9 +360,62 @@ TypeScriptには、型が大きすぎるとエラーにしたり、検査が遅�
 #/components/schemas/code-scanning-analysis-commit-sha/pattern: info: more than 10000 strings; typed wider
 ```
 
-仕様の文言と実際の使われ方がずれているところは、既定では仕様の文言に従い、使われ方に合わせた読み方はオプションで選べるようにしています。OpenAPI 3.0の `nullable` がその例です（後述）。
+仕様の文言と実際の使われ方がずれているところは、既定では仕様の文言に従い、使われ方に合わせた読み方はオプションで選べるようにしています。OpenAPI 3.0の `nullable` がその例です（次の節）。
 
 テストは、手書きの入力と期待する `.d.ts` の組で書いています。加えて、GitHub・Stripe・OpenAI・Discord・Petstoreの定義を固定したコミットで取得し、生成した型を `tsc` で検査しています。
+
+### `nullable` をどう読むか（OpenAPI 3.0）
+
+OpenAPI 3.0の `nullable: true` は、仕様の文言（3.0.3）では、同じスキーマの `type` に `null` を足すだけです^["A `true` value adds `"null"` to the allowed type specified by the `type` keyword, only if `type` is explicitly defined within the same Schema Object."（[OpenAPI 3.0.3 の Schema Object](https://spec.openapis.org/oas/v3.0.3.html#schemaNullable)）]。
+
+- `type` がなければ効かない（`anyOf` や `allOf` だけのスキーマ）
+- `$ref` の隣では、ほかのキーワードと同じく無視される
+- `enum` に `null` がなければ、`null` は受け付けない
+
+一方で、定義を書く側は、これらの形で「この値かnull」を表していることが多いようです。GitHubの定義は3.0.3、Stripeは3.0.0で、仕様の文言では効かない `nullable: true` がたくさんあります。
+
+| 定義 | `nullable: true` | うち `type` なし | うち `null` のない `enum` |
+| --- | --- | --- | --- |
+| GitHub | 4025 | 148 | 74 |
+| Stripe | 2795 | 633 | 261 |
+
+たとえば、Stripeの `invoice.default_payment_method` は `anyOf: [string, payment_method]` に `nullable: true` が付いていて、`type` がありません。GitHubの `dependabot-alert.dismissed_reason` は、`null` のない `enum` です。
+
+```json
+"dismissed_reason": {
+  "type": "string",
+  "nullable": true,
+  "enum": ["fix_started", "inaccurate", "no_bandwidth", "not_used", "tolerable_risk"]
+}
+```
+
+GitHubの定義に載っているDependabotアラートのレスポンス例では、`dismissed_reason` は `null` です。
+
+型を生成するツールの多くは、「この値かnull」と読んで `null` を足します。`null` のない `enum` について、それを1つだけ持つ小さな定義で6つのツールを試し、GitHubの定義でも確かめた結果です（orvalとswagger-typescript-apiは、小さな定義だけで確かめています）。
+
+| ツール | `null` のない `nullable` な `enum` |
+| --- | --- |
+| kanagata 0.7.0 | `null` を含めない（`--loose-nullable` で含める） |
+| openapi-typescript 7.13.0 | `null` を含める |
+| Kubb 5.28.4（`@kubb/plugin-ts` 6.0.3） | `null` を含める |
+| [orval](https://orval.dev/) 8.49.0 | `null` を含める |
+| [swagger-typescript-api](https://github.com/acacode/swagger-typescript-api) 13.15.0 | `null` を含める |
+| @hey-api/openapi-ts 0.99.0 | `null` を含めない |
+
+`type` のない `nullable: true` には、openapi-typescriptも@hey-api/openapi-tsもKubbも `null` を足します。
+
+kanagataは0.3.0で、既定を仕様の文言どおりにしました。慣習どおりの読み方は、`--loose-nullable` で選べます。既定は仕様に従い、定義の書き方に合わせたいときはオプションで選ぶ、という形が一番健全だと考えました。
+
+```sh
+kanagata generate openapi.json -o schema.d.ts --loose-nullable
+```
+
+| | 既定 | `--loose-nullable` |
+| --- | --- | --- |
+| Stripe `invoice.default_payment_method` | `string \| PaymentMethod` | `string \| PaymentMethod \| null` |
+| GitHub `dependabot-alert.dismissed_reason` | `"fix_started" \| … \| "tolerable_risk"` | `"fix_started" \| … \| "tolerable_risk" \| null` |
+
+StripeやGitHubのように「この値かnull」の意味で書かれた定義には、`--loose-nullable` を付けます（例ごとの出力は [docs/types.md](https://github.com/koji-1009/kanagata/blob/main/docs/types.md#nullable-30) にあります）。ライブラリAPIでは、`generate(src, source, { looseNullable: true })` で指定します。
 
 ### OpenAPI 3.2
 
@@ -423,164 +476,7 @@ CLIのプロセスを起動してから終わるまでを20回測った、中央
 | GitHub | 0.38秒 | 1.33秒 | 1.45秒 | 1.56秒 |
 | Stripe | 0.26秒 | 0.84秒 | 3.40秒 | 0.98秒 |
 
-手元の定義で試せるスクリプトも置いておきます。
-
-:::details 計測スクリプト（bench.mjs）
-
-空のディレクトリに4つのツールを入れ、`bench.mjs` を置きます。
-
-```sh
-mkdir openapi-bench && cd openapi-bench
-npm init -y
-npm i -D kanagata openapi-typescript @hey-api/openapi-ts kubb @kubb/plugin-ts
-```
-
-このコマンドでは、その時点の最新版が入ります。記事と同じバージョンで試すなら、バージョンを指定します。Kubbは、`kubb` と `@kubb/plugin-ts` を指定しても、その依存（`@kubb/core` など）に新しいバージョンが入ると生成に失敗することがあるので、`--before` で依存も計測した時点のものにします。
-
-```sh
-npm i -D kanagata@0.7.0 openapi-typescript@7.13.0 @hey-api/openapi-ts@0.99.0 kubb@5.28.4 @kubb/plugin-ts@6.0.3 --before=2026-11-29
-```
-
-Kubbは、出力が最新だと `kubb-lock.json` に記録されていると生成を省きます。2回目以降の計測が生成を省いた時間にならないよう、`--no-lockfile` を付けて動かします。
-
-定義のパスを渡すと、それぞれのツールで型を生成し、CLIの起動から終了までの時間を表にします。JSONでもYAMLでも動きます。
-
-```sh
-node bench.mjs path/to/openapi.json path/to/other.yaml --runs 20
-```
-
-```text
-Node v26.13.1, 20 runs each, seconds
-
-| spec | tool | median | min |
-| --- | --- | --- | --- |
-| github | kanagata 0.7.0 | 0.38 | 0.37 |
-| github | openapi-typescript 7.13.0 | 1.33 | 1.32 |
-| github | @hey-api/openapi-ts 0.99.0 | 1.45 | 1.43 |
-| github | kubb 5.28.4 | 1.56 | 1.54 |
-| stripe | kanagata 0.7.0 | 0.26 | 0.26 |
-| stripe | openapi-typescript 7.13.0 | 0.84 | 0.83 |
-| stripe | @hey-api/openapi-ts 0.99.0 | 3.40 | 3.35 |
-| stripe | kubb 5.28.4 | 0.98 | 0.97 |
-```
-
-生成された型は `.bench-out/<定義名>/<ツール名>/` に残るので、中身も見比べられます。入れていないツールは `not installed` と表示して飛ばします。
-
-```js:bench.mjs
-// Times TypeScript type generation from OpenAPI documents with each tool.
-// usage: node bench.mjs <openapi.json|yaml>... [--runs N]
-import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, join, resolve } from "node:path";
-
-const args = process.argv.slice(2);
-const at = args.indexOf("--runs");
-const runs = at === -1 ? 5 : Number(args.splice(at, 2)[1]);
-const specs = args.map((s) => resolve(s));
-if (specs.length === 0) {
-	console.error("usage: node bench.mjs <openapi.json|yaml>... [--runs N]");
-	process.exit(2);
-}
-
-// Tools are resolved, and run, from the directory this script is in.
-const cwd = import.meta.dirname;
-const out = join(cwd, ".bench-out");
-
-/** The path of a package's CLI, from its package.json `bin`. */
-function bin(pkg, name) {
-	const file = join(cwd, "node_modules", pkg, "package.json");
-	const { version, bin } = JSON.parse(readFileSync(file, "utf8"));
-	const rel = typeof bin === "string" ? bin : bin[name];
-	return { version, path: join(dirname(file), rel) };
-}
-
-const tools = [
-	{
-		name: "kanagata",
-		pkg: "kanagata",
-		args: (cli, spec, dir) => [cli, "generate", spec, "-o", join(dir, "schema.d.ts")],
-	},
-	{
-		name: "openapi-typescript",
-		pkg: "openapi-typescript",
-		args: (cli, spec, dir) => [cli, spec, "-o", join(dir, "schema.d.ts")],
-	},
-	{
-		name: "@hey-api/openapi-ts",
-		pkg: "@hey-api/openapi-ts",
-		bin: "openapi-ts",
-		args: (cli, spec, dir) => [cli, "-i", spec, "-o", dir, "-p", "@hey-api/typescript", "-s", "--no-log-file"],
-	},
-	{
-		name: "kubb",
-		pkg: "kubb",
-		args: (cli, spec, dir) => {
-			const config = join(dir, "kubb.config.mjs");
-			writeFileSync(
-				config,
-				`import { defineConfig } from "kubb";
-import { pluginTs } from "@kubb/plugin-ts";
-export default defineConfig({
-  input: ${JSON.stringify(spec)},
-  output: { path: ${JSON.stringify(join(dir, "gen"))}, clean: true },
-  plugins: [pluginTs({ operations: "export" })],
-});
-`,
-			);
-			return [cli, "generate", "--config", config, "-s", "--no-lockfile"];
-		},
-	},
-];
-
-const env = { ...process.env, KUBB_DISABLE_TELEMETRY: "1" };
-const results = [];
-for (const spec of specs) {
-	const name = basename(spec, extname(spec));
-	for (const tool of tools) {
-		let cli;
-		try {
-			cli = bin(tool.pkg, tool.bin ?? tool.pkg);
-		} catch {
-			results.push({ spec: name, tool: tool.name, note: "not installed" });
-			continue;
-		}
-		const dir = join(out, name, tool.name.replace(/[@/]/g, "_"));
-		mkdirSync(dir, { recursive: true });
-		const argv = tool.args(cli.path, spec, dir);
-		const times = [];
-		let failed;
-		for (let i = 0; i < runs && !failed; i++) {
-			const t = performance.now();
-			const r = spawnSync(process.execPath, argv, { cwd, env, encoding: "utf8" });
-			const ms = performance.now() - t;
-			if (r.status !== 0) failed = (r.stderr || r.stdout).trim().split("\n").slice(-3).join(" / ");
-			else times.push(ms);
-		}
-		if (failed) {
-			results.push({ spec: name, tool: `${tool.name} ${cli.version}`, note: `failed: ${failed}` });
-			continue;
-		}
-		times.sort((a, b) => a - b);
-		const mid = Math.floor(times.length / 2);
-		const median = times.length % 2 === 0 ? (times[mid - 1] + times[mid]) / 2 : times[mid];
-		results.push({
-			spec: name,
-			tool: `${tool.name} ${cli.version}`,
-			median: (median / 1000).toFixed(2),
-			min: (times[0] / 1000).toFixed(2),
-		});
-	}
-}
-
-console.log(`Node ${process.version}, ${runs} runs each, seconds\n`);
-console.log("| spec | tool | median | min |");
-console.log("| --- | --- | --- | --- |");
-for (const r of results)
-	console.log(`| ${r.spec} | ${r.tool} | ${r.median ?? r.note} | ${r.min ?? ""} |`);
-console.log(`\nOutput: ${out}`);
-```
-
-:::
+計測・比較に使ったスクリプトは、[Gist](https://gist.github.com/koji-1009/f13824928878cd1303fee6e784e54217)に置いています。手元の定義でも試せます。
 
 ### 依存
 
@@ -606,132 +502,29 @@ kanagataは `typescript` をpeer dependencyに持ちません。機能を絞っ�
 | GitHub（1010） | 547（619） | 819（775） | 439（466） |
 | Stripe（1538） | 908（1196） | 1167（1102） | 908（1196） |
 
-括弧の外はkanagataの既定、括弧内は `--loose-nullable` を付けた場合です。既定では、後述する `nullable` の読み方の違いも加わります。GitHubのKubbの列は、型の名前の付け方が違って対応を取れなかった28個を除いています。Stripeでopenapi-typescriptとKubbの数が同じなのは、一致しない630個（括弧内では342個）がどちらも同じ型だったためです。どちらも、空のobject、`nullable`、`pattern`（後述）の扱いでkanagataと違います。
+括弧の外はkanagataの既定、括弧内は `--loose-nullable` を付けた場合です。既定では、前述した `nullable` の読み方の違いも加わります。GitHubのKubbの列は、型の名前の付け方が違って対応を取れなかった28個を除いています。Stripeでopenapi-typescriptとKubbの数が同じなのは、一致しない630個（括弧内では342個）がどちらも同じ型だったためです。どちらも、空のobject、`nullable`、`pattern`（後述）の扱いでkanagataと違います。
 
 この数は、kanagataの型と一致した数で、正確さの点数ではありません。一致しない型は、受け付ける値が異なるということです。どちらが定義に忠実かは、個別にスキーマと照らして確かめます。
 
-:::details 比較スクリプト（compare.mjs）
+一致しない型の多くは、参照先の型が違うことによるものです。原因を辿ると、少数のパターンにまとまりました。各パターンの例に、4つのツールの型へ同じ値を代入して `tsc` で確かめた結果です（Gistの `check.ts`）。
 
-TypeScript 7.1の `typescript/sync` APIで、型を互いに代入できるかを調べます。openapi-typescriptがpeer dependencyに `typescript@^5.x` を持つので、`bench.mjs` のディレクトリには入れず、その下に `check` ディレクトリを作ってTypeScript 7.1を入れます。後述の `check.ts` も、ここに置きます。
+| パターン | kanagata | openapi-typescript | @hey-api/openapi-ts | Kubb |
+| --- | --- | --- | --- | --- |
+| `default` があるプロパティ | 定義どおり | 厳しい | 定義どおり | 定義どおり |
+| プロパティのないobject | 定義どおり | 厳しい | 定義どおり | 緩い |
+| `discriminator` | 定義どおり | 厳しい | 定義どおり | 定義どおり |
+| 「どれか1つは必須」 | 定義どおり | 緩い | 緩い | 定義どおり |
+| 「どれか1つだけ」 | 定義どおり | 緩い | 緩い | 緩い |
+| `format: int64` | `number` | `number` | `number` | `bigint` |
+| 整数の範囲 | 定義どおり | 緩い | 緩い | 緩い |
+| 配列の長さ | 定義どおり | 緩い | 定義どおり | 緩い |
+| `minProperties` | 定義どおり | 緩い | 緩い | 緩い |
+| `oneOf` のメンバーの重なり | 定義どおり | 緩い | 緩い | 緩い |
+| `pattern` | 定義どおり | 緩い | 緩い | 緩い |
 
-```sh
-mkdir check
-echo '{ "private": true }' > check/package.json
-npm i -D typescript@7.1.0-beta --prefix check
-```
+「厳しい」は定義が受け付ける値を型が拒むこと、「緩い」は定義が拒む値を型が受け付けることです。`int64` は、`JSON.parse` が `number` を返すので、`bigint` では実行時の値と合いません。それぞれの詳細は、項目を開いてください。
 
-`bench.mjs` を実行した後、`check` で、定義の名前（`.bench-out/` の下のディレクトリ名で、定義のファイル名から拡張子を除いたもの）を渡します。下の例は、GitHubの定義を `github.json` という名前で保存した場合です。@hey-api/openapi-tsとKubbの型は、スキーマの名前をPascalCaseにした名前で探します。
-
-```sh
-node bench.mjs path/to/github.json path/to/stripe.json --runs 1
-cd check
-node compare.mjs github
-```
-
-```text
-| github (1010) | same type | not the same | no type of that name |
-| --- | --- | --- | --- |
-| openapi-typescript | 547 | 463 | 0 |
-| @hey-api/openapi-ts | 819 | 191 | 0 |
-| kubb | 439 | 543 | 28 |
-```
-
-`--loose-nullable` の数は、そのオプションで生成したファイルを2つ目の引数に渡します（`npx kanagata` は `bench.mjs` のディレクトリで実行します）。
-
-```sh
-npx kanagata generate path/to/github.json -o check/github-loose.d.ts --loose-nullable
-cd check
-node compare.mjs github github-loose.d.ts
-```
-
-```js:compare.mjs
-// Counts the components.schemas types that each tool writes as kanagata does: the same type
-// when each can be assigned to the other. Reads what bench.mjs, in the parent directory,
-// wrote in ../.bench-out/<name>/.
-// usage: node compare.mjs <name> [kanagata.d.ts]
-import { join, resolve } from "node:path";
-import { API, ModuleKind, ModuleResolutionKind, SymbolFlags } from "typescript/sync";
-
-const [name, kanagataFile] = process.argv.slice(2);
-if (!name) {
-	console.error("usage: node compare.mjs <name> [kanagata.d.ts]");
-	process.exit(2);
-}
-const dir = join(import.meta.dirname, "..", ".bench-out", name);
-const files = {
-	kanagata: kanagataFile ? resolve(kanagataFile) : join(dir, "kanagata/schema.d.ts"),
-	"openapi-typescript": join(dir, "openapi-typescript/schema.d.ts"),
-	"@hey-api/openapi-ts": join(dir, "_hey-api_openapi-ts/types.gen.ts"),
-	kubb: join(dir, "kubb/gen/types/index.ts"),
-};
-const api = new API();
-const program = api.createProgram(Object.values(files), {
-	module: ModuleKind.ESNext,
-	moduleResolution: ModuleResolutionKind.Bundler,
-	strict: true,
-	noEmit: true,
-	lib: ["lib.es2022.d.ts", "lib.dom.d.ts"],
-	types: [],
-});
-const checker = program.getProject().checker;
-
-/** The module's exports by name, aliases (re-exports) resolved. */
-function exportsOf(file) {
-	const module = checker.getSymbolOfSourceFile(file);
-	return new Map(
-		checker
-			.getExportsOfModule(module)
-			.map((s) => [s.name, s.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(s) : s]),
-	);
-}
-const propertyType = (type, key) => {
-	const s = type.getProperty(key);
-	return s && checker.getTypeOfSymbol(s);
-};
-/** `issue-event` → `IssueEvent`: how @hey-api/openapi-ts and Kubb name a schema's type. */
-const pascal = (n) =>
-	n.replace(/[^A-Za-z0-9]+(.)?/g, (_, c) => (c ? c.toUpperCase() : "")).replace(/^./, (c) => c.toUpperCase());
-const aliasType = (map, key) => {
-	const s = map.get(pascal(key));
-	return s && s.flags & SymbolFlags.TypeAlias ? checker.getDeclaredTypeOfSymbol(s) : undefined;
-};
-
-const kanagata = checker.getDeclaredTypeOfSymbol(exportsOf(files.kanagata).get("schemas"));
-const components = checker.getDeclaredTypeOfSymbol(exportsOf(files["openapi-typescript"]).get("components"));
-const openapiTypescript = propertyType(components, "schemas");
-const heyApi = exportsOf(files["@hey-api/openapi-ts"]);
-const kubb = exportsOf(files.kubb);
-const others = {
-	"openapi-typescript": (key) => propertyType(openapiTypescript, key),
-	"@hey-api/openapi-ts": (key) => aliasType(heyApi, key),
-	kubb: (key) => aliasType(kubb, key),
-};
-
-const keys = kanagata.getProperties().map((s) => s.name);
-console.log(`| ${name} (${keys.length}) | same type | not the same | no type of that name |`);
-console.log("| --- | --- | --- | --- |");
-for (const [tool, typeOf] of Object.entries(others)) {
-	let same = 0;
-	let differ = 0;
-	let missing = 0;
-	for (const key of keys) {
-		const theirs = typeOf(key);
-		if (!theirs) {
-			missing++;
-			continue;
-		}
-		const ours = propertyType(kanagata, key);
-		if (checker.isTypeAssignableTo(ours, theirs) && checker.isTypeAssignableTo(theirs, ours)) same++;
-		else differ++;
-	}
-	console.log(`| ${tool} | ${same} | ${differ} | ${missing} |`);
-}
-api.close();
-```
-
-:::
-
-なお、一致しない型の多くは、参照先の型が違うことによるものです。原因を辿ると、少数のパターンにまとまりました。それぞれ、定義どおりの値を代入して `tsc` で確かめました。詳しく見たい項目を開いてください。各項目の4ツール分の確認は、`nullable` の節の後の `check.ts` にまとめています。
+#### 定義からずれている型
 
 :::details `default` があるプロパティが必須になる（openapi-typescript）
 
@@ -878,7 +671,7 @@ GitHubでKubbと一致しない型の多くは、ユーザーやリポジトリ�
 
 :::
 
-ここからは、kanagataが型にしていて、ほかのツールでは型に表れない制約です。
+#### ほかのツールでは型に表れない制約
 
 :::details 整数の範囲が型にならない（openapi-typescript、@hey-api/openapi-ts、Kubb）
 
@@ -1004,216 +797,6 @@ const ng: Version = "latest";
 `1a.2.3` のように `pattern` に合わない値も通りますが、`latest` のように形が違う値は型エラーになります。
 
 :::
-
-#### `nullable` をどう読むか（OpenAPI 3.0）
-
-OpenAPI 3.0の `nullable: true` は、仕様の文言（3.0.3）では、同じスキーマの `type` に `null` を足すだけです^["A `true` value adds `"null"` to the allowed type specified by the `type` keyword, only if `type` is explicitly defined within the same Schema Object."（[OpenAPI 3.0.3 の Schema Object](https://spec.openapis.org/oas/v3.0.3.html#schemaNullable)）]。
-
-- `type` がなければ効かない（`anyOf` や `allOf` だけのスキーマ）
-- `$ref` の隣では、ほかのキーワードと同じく無視される
-- `enum` に `null` がなければ、`null` は受け付けない
-
-一方で、定義を書く側は、これらの形で「この値かnull」を表していることが多いようです。GitHubの定義は3.0.3、Stripeは3.0.0で、仕様の文言では効かない `nullable: true` がたくさんあります。
-
-| 定義 | `nullable: true` | うち `type` なし | うち `null` のない `enum` |
-| --- | --- | --- | --- |
-| GitHub | 4025 | 148 | 74 |
-| Stripe | 2795 | 633 | 261 |
-
-たとえば、Stripeの `invoice.default_payment_method` は `anyOf: [string, payment_method]` に `nullable: true` が付いていて、`type` がありません。GitHubの `dependabot-alert.dismissed_reason` は、`null` のない `enum` です。
-
-```json
-"dismissed_reason": {
-  "type": "string",
-  "nullable": true,
-  "enum": ["fix_started", "inaccurate", "no_bandwidth", "not_used", "tolerable_risk"]
-}
-```
-
-GitHubの定義に載っているDependabotアラートのレスポンス例では、`dismissed_reason` は `null` です。
-
-型を生成するツールの多くは、「この値かnull」と読んで `null` を足します。`null` のない `enum` について、それを1つだけ持つ小さな定義で6つのツールを試し、GitHubの定義でも確かめた結果です（orvalとswagger-typescript-apiは、小さな定義だけで確かめています）。
-
-| ツール | `null` のない `nullable` な `enum` |
-| --- | --- |
-| kanagata 0.7.0 | `null` を含めない（`--loose-nullable` で含める） |
-| openapi-typescript 7.13.0 | `null` を含める |
-| Kubb 5.28.4（`@kubb/plugin-ts` 6.0.3） | `null` を含める |
-| [orval](https://orval.dev/) 8.49.0 | `null` を含める |
-| [swagger-typescript-api](https://github.com/acacode/swagger-typescript-api) 13.15.0 | `null` を含める |
-| @hey-api/openapi-ts 0.99.0 | `null` を含めない |
-
-`type` のない `nullable: true` には、openapi-typescriptも@hey-api/openapi-tsもKubbも `null` を足します。
-
-kanagataは0.3.0で、既定を仕様の文言どおりにしました。慣習どおりの読み方は、`--loose-nullable` で選べます。既定は仕様に従い、定義の書き方に合わせたいときはオプションで選ぶ、という形が一番健全だと考えました。
-
-```sh
-kanagata generate openapi.json -o schema.d.ts --loose-nullable
-```
-
-| | 既定 | `--loose-nullable` |
-| --- | --- | --- |
-| Stripe `invoice.default_payment_method` | `string \| PaymentMethod` | `string \| PaymentMethod \| null` |
-| GitHub `dependabot-alert.dismissed_reason` | `"fix_started" \| … \| "tolerable_risk"` | `"fix_started" \| … \| "tolerable_risk" \| null` |
-
-StripeやGitHubのように「この値かnull」の意味で書かれた定義には、`--loose-nullable` を付けます（例ごとの出力は [docs/types.md](https://github.com/koji-1009/kanagata/blob/main/docs/types.md#nullable-30) にあります）。ライブラリAPIでは、`generate(src, source, { looseNullable: true })` で指定します。
-
-:::details 4ツール分の確認（check.ts）
-
-上の項目を、4つのツールの型に同じ値を代入して確かめるファイルです。GitHubとStripeの定義（上の表のコミット）を `github.json` と `stripe.json` という名前で保存し、`bench.mjs` で型を生成した後、`compare.mjs` と同じ `check` ディレクトリに `check.ts` と `tsconfig.json` を置いて `tsc` を実行します。`// 型エラー` を付けた23行が、ちょうど `tsc` がエラーにする行です。
-
-```sh
-node bench.mjs path/to/github.json path/to/stripe.json --runs 1
-cd check
-npx tsc -p tsconfig.json
-```
-
-```json:tsconfig.json
-{
-  "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "Bundler",
-    "strict": true,
-    "noEmit": true,
-    "skipLibCheck": false,
-    "lib": ["ES2022", "DOM"],
-    "types": []
-  },
-  "files": ["check.ts"]
-}
-```
-
-```ts:check.ts
-// 記事の項目ごとに、4つのツールの型へ同じ値を代入する。見出しのコメントは定義での扱いで、「型エラー」は tsc がエラーにする行。
-// _k: kanagata、_o: openapi-typescript、_h: @hey-api/openapi-ts、_b: Kubb
-import type { operations as KGo, schemas as KG } from "../.bench-out/github/kanagata/schema";
-import type { schemas as KS } from "../.bench-out/stripe/kanagata/schema";
-import type { components as OGc, operations as OGo } from "../.bench-out/github/openapi-typescript/schema";
-import type { components as OSc } from "../.bench-out/stripe/openapi-typescript/schema";
-import type * as HG from "../.bench-out/github/_hey-api_openapi-ts/types.gen";
-import type * as HS from "../.bench-out/stripe/_hey-api_openapi-ts/types.gen";
-import type * as BG from "../.bench-out/github/kubb/gen/types/index";
-import type * as BS from "../.bench-out/stripe/kubb/gen/types/index";
-
-type OG = OGc["schemas"];
-type OS = OSc["schemas"];
-type Item<T> = NonNullable<T> extends readonly (infer E)[] ? E : never;
-
-// default があるプロパティ: 省略できる
-export const lock_k: NonNullable<KG["branch-protection"]["lock_branch"]> = {};
-export const lock_o: NonNullable<OG["branch-protection"]["lock_branch"]> = {}; // 型エラー
-export const lock_h: NonNullable<HG.BranchProtection["lock_branch"]> = {};
-export const lock_b: NonNullable<BG.BranchProtection["lock_branch"]> = {};
-
-// プロパティのない object: example の値を受け付ける
-const permissions = { issues: "read", deployments: "write" };
-export const perm_k: KG["authentication-token"]["permissions"] = permissions;
-export const perm_o: OG["authentication-token"]["permissions"] = permissions; // 型エラー
-export const perm_h: HG.AuthenticationToken["permissions"] = permissions;
-export const perm_b: BG.AuthenticationToken["permissions"] = permissions;
-// 配列は受け付けない
-export const permArray_k: KG["authentication-token"]["permissions"] = []; // 型エラー
-export const permArray_o: OG["authentication-token"]["permissions"] = []; // 型エラー
-export const permArray_h: HG.AuthenticationToken["permissions"] = []; // 型エラー
-export const permArray_b: BG.AuthenticationToken["permissions"] = [];
-
-// discriminator: user_view_type は省略できる
-export const view_k: KG["public-user"]["user_view_type"] = undefined;
-export const view_o: OG["public-user"]["user_view_type"] = undefined; // 型エラー
-export const view_h: HG.PublicUser["user_view_type"] = undefined;
-export const view_b: BG.PublicUser["user_view_type"] = undefined;
-
-// anyOf と required で「どれか1つは必須」: 更新するフィールドがない
-const noField = { custom_pattern_version: "v1" };
-export const any_k: KG["secret-scanning-custom-pattern-to-update"] = noField; // 型エラー
-export const any_o: OG["secret-scanning-custom-pattern-to-update"] = noField;
-export const any_h: HG.SecretScanningCustomPatternToUpdate = noField;
-export const any_b: BG.SecretScanningCustomPatternToUpdate = noField; // 型エラー
-// object ではない値
-export const any42_o: OG["secret-scanning-custom-pattern-to-update"] = 42;
-
-// oneOf で「どれか1つだけ」
-type KBody = KGo["code-scanning/create-variant-analysis"]["requestBody"]["content"]["application/json"];
-type OBody = OGo["code-scanning/create-variant-analysis"]["requestBody"]["content"]["application/json"];
-type HBody = HG.CodeScanningCreateVariantAnalysisData["body"];
-type BBody = BG.CodeScanningCreateVariantAnalysisBody;
-// 2つ指定
-export const two_k: KBody = { language: "javascript", query_pack: "...", repositories: ["a/b"], repository_owners: ["c"] }; // 型エラー
-export const two_o: OBody = { language: "javascript", query_pack: "...", repositories: ["a/b"], repository_owners: ["c"] };
-export const two_h: HBody = { language: "javascript", query_pack: "...", repositories: ["a/b"], repository_owners: ["c"] };
-export const two_b: BBody = { language: "javascript", query_pack: "...", repositories: ["a/b"], repository_owners: ["c"] };
-// 1つも指定しない
-export const none_k: KBody = { language: "javascript", query_pack: "..." }; // 型エラー
-export const none_o: OBody = { language: "javascript", query_pack: "..." };
-export const none_h: HBody = { language: "javascript", query_pack: "..." };
-export const none_b: BBody = { language: "javascript", query_pack: "..." }; // 型エラー
-// 1つだけ: 受け付ける
-export const one_k: KBody = { language: "javascript", query_pack: "...", repositories: ["a/b"] };
-export const one_o: OBody = { language: "javascript", query_pack: "...", repositories: ["a/b"] };
-export const one_h: HBody = { language: "javascript", query_pack: "...", repositories: ["a/b"] };
-export const one_b: BBody = { language: "javascript", query_pack: "...", repositories: ["a/b"] };
-
-// format: int64: JSON.parse が返す number
-export const id_k: KG["simple-user"]["id"] = 1;
-export const id_o: OG["simple-user"]["id"] = 1;
-export const id_h: HG.SimpleUser["id"] = 1;
-export const id_b: BG.SimpleUser["id"] = 1; // 型エラー
-
-// 整数の範囲（1から100）: 101
-export const max_k: KG["repository-rule-max-file-size"] = { type: "max_file_size", parameters: { max_file_size: 101 } }; // 型エラー
-export const max_o: OG["repository-rule-max-file-size"] = { type: "max_file_size", parameters: { max_file_size: 101 } };
-export const max_h: HG.RepositoryRuleMaxFileSize = { type: "max_file_size", parameters: { max_file_size: 101 } };
-export const max_b: BG.RepositoryRuleMaxFileSize = { type: "max_file_size", parameters: { max_file_size: 101 } };
-
-// 配列の長さ（ちょうど1つ）: 2つ
-export const labels_k: KG["dependabot-runner-settings-update"] = { runner_type: "labeled", runner_labels: ["a", "b"] }; // 型エラー
-export const labels_o: OG["dependabot-runner-settings-update"] = { runner_type: "labeled", runner_labels: ["a", "b"] };
-export const labels_h: HG.DependabotRunnerSettingsUpdate = { runner_type: "labeled", runner_labels: ["a", "b"] }; // 型エラー
-export const labels_b: BG.DependabotRunnerSettingsUpdate = { runner_type: "labeled", runner_labels: ["a", "b"] };
-// 空の配列
-export const labels0_k: KG["dependabot-runner-settings-update"] = { runner_type: "labeled", runner_labels: [] }; // 型エラー
-export const labels0_o: OG["dependabot-runner-settings-update"] = { runner_type: "labeled", runner_labels: [] };
-export const labels0_h: HG.DependabotRunnerSettingsUpdate = { runner_type: "labeled", runner_labels: [] }; // 型エラー
-export const labels0_b: BG.DependabotRunnerSettingsUpdate = { runner_type: "labeled", runner_labels: [] };
-
-// minProperties: 1 の閉じた object: {}
-export const ai_k: KG["code-scanning-ai-scan-enablement-update"] = {}; // 型エラー
-export const ai_o: OG["code-scanning-ai-scan-enablement-update"] = {};
-export const ai_h: HG.CodeScanningAiScanEnablementUpdate = {};
-export const ai_b: BG.CodeScanningAiScanEnablementUpdate = {};
-
-// oneOf のメンバーがすべて受け付ける null
-export const value_k: Item<KG["validation-error"]["errors"]> = { code: "invalid", value: null }; // 型エラー
-export const value_o: Item<OG["validation-error"]["errors"]> = { code: "invalid", value: null };
-export const value_h: Item<HG.ValidationError["errors"]> = { code: "invalid", value: null };
-export const value_b: Item<BG.ValidationError["errors"]> = { code: "invalid", value: null };
-
-// pattern: ^/v1/file_links に合わない URL
-export const url_k: NonNullable<KS["file"]["links"]>["url"] = "https://example.com/"; // 型エラー
-export const url_o: NonNullable<OS["file"]["links"]>["url"] = "https://example.com/";
-export const url_h: NonNullable<HS.File["links"]>["url"] = "https://example.com/";
-export const url_b: NonNullable<BS.File["links"]>["url"] = "https://example.com/";
-
-// nullable（3.0）: null のない enum に null
-export const reason_k: KG["dependabot-alert"]["dismissed_reason"] = null; // 型エラー
-export const reason_o: OG["dependabot-alert"]["dismissed_reason"] = null;
-export const reason_h: HG.DependabotAlert["dismissed_reason"] = null; // 型エラー
-export const reason_b: BG.DependabotAlert["dismissed_reason"] = null;
-// type のない nullable に null
-export const pm_k: KS["invoice"]["default_payment_method"] = null; // 型エラー
-export const pm_o: OS["invoice"]["default_payment_method"] = null;
-export const pm_h: HS.Invoice["default_payment_method"] = null;
-export const pm_b: BS.Invoice["default_payment_method"] = null;
-```
-
-:::
-
----
-
-まとめると、ほかのツールの型が定義からずれていたところを、kanagataは定義どおりにしています。
-
-定義より厳しい型（`default` で必須、空のobject、`discriminator`）は広げ、定義より緩い型（「どれか1つは必須」や「どれか1つだけ」の欠落、配列も入る `object`）は狭め、ほかのツールでは型に表れない制約（整数の範囲、配列の長さ、`minProperties`、`oneOf` の重なり、`pattern`）も型にし、実行時の値と合わない型（`bigint`）は `number` にしています。`nullable` も既定では仕様どおりに読み、慣習どおりの読み方は `--loose-nullable` で選べます。
 
 ## openapi-fetchからの移行
 
