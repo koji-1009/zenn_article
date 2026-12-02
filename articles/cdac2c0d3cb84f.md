@@ -10,7 +10,7 @@ published: true
 published_at: "2026-12-05 00:00"
 ---
 
-Flutterのアプリ開発を変えましょう。この記事はFlutter Advent Calendar 2026の5日目の記事です。
+Flutterのアプリ開発を変えましょう。この記事は[Flutter Advent Calendar 2026](https://qiita.com/advent-calendar/2026/flutter)の5日目の記事です。
 
 ## AI時代のフローを考える
 
