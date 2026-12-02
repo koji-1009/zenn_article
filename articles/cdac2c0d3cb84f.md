@@ -176,7 +176,7 @@ https://github.com/koji-1009/shutter/pull/37
 
 | before（`main`） | after |
 | --- | --- |
-| ![タミル文字やクメール文字などが豆腐になっている](/images/cdac2c0d3cb84f/fonts_before.png) | ![すべての文字が描画されている](/images/cdac2c0d3cb84f/fonts_after.png) |
+| ![タミル文字やクメール文字などが豆腐になっている](/images/cdac2c0d3cb84f/fonts_before.png =320x) | ![すべての文字が描画されている](/images/cdac2c0d3cb84f/fonts_after.png =320x) |
 
 最後の2行、タミル文字やクメール文字などが、修正前は豆腐（□）になっていて、修正後は描画されています。「直った」ことが、コードを読む前に画像で分かります。
 
@@ -186,9 +186,9 @@ exampleアプリの `PrimaryButton` のpaddingを、横24・縦16から横32・�
 
 https://github.com/koji-1009/shutter/pull/24
 
-![LoginFormのbefore・diff・afterを横に並べ、上に「ボタンの余白を変更」の見出しを入れた合成画像](/images/cdac2c0d3cb84f/composite_login_form.png)
+![LoginFormのbefore・diff・afterを横に並べ、上に「ボタンの余白を変更」の見出しを入れた合成画像](/images/cdac2c0d3cb84f/composite_login_form.png =640x)
 
-![PrimaryButtonのbefore・diff・afterを縦に並べた合成画像](/images/cdac2c0d3cb84f/composite_button.png)
+![PrimaryButtonのbefore・diff・afterを縦に並べた合成画像](/images/cdac2c0d3cb84f/composite_button.png =200x)
 
 横幅いっぱいに引き伸ばされた `LoginForm` のボタンは低くなっただけで、単体の `PrimaryButton` は幅も広がっています。同じ変更が、置かれた場所によってどう出るかが、2枚で分かります。また、特定のWidgetだけを撮影することも容易です。もう、修正前後でスクロール位置を調整する必要はありません。
 
@@ -200,7 +200,7 @@ https://github.com/koji-1009/shutter/pull/39
 
 | `--platform android`（デフォルト） | `--platform ios` |
 | --- | --- |
-| ![Android: 矢印の戻るボタン、左寄せのタイトル、Materialのスイッチ](/images/cdac2c0d3cb84f/platform_android.png) | ![iOS: シェブロンの戻るボタン、中央寄せのタイトル、Cupertinoのスイッチ](/images/cdac2c0d3cb84f/platform_ios.png) |
+| ![Android: 矢印の戻るボタン、左寄せのタイトル、Materialのスイッチ](/images/cdac2c0d3cb84f/platform_android.png =320x) | ![iOS: シェブロンの戻るボタン、中央寄せのタイトル、Cupertinoのスイッチ](/images/cdac2c0d3cb84f/platform_ios.png =320x) |
 
 戻るボタン、タイトルの位置、スイッチが、iOSらしく描けているかが、画像を見ればすぐに分かります。
 
