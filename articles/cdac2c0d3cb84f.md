@@ -22,7 +22,7 @@ https://pub.dev/packages/shutter
 
 ### 3つの開発フロー
 
-ロジックやWidgetの振る舞いはUnit TestやWidget Testで、おおよそカバーできます。対して、見た目は「見る」フローが必要です。
+ロジックやWidgetの振る舞いはunit testやwidget testで、おおよそカバーできます。対して、見た目は「見る」フローが必要です。
 
 そこで、AI以前、AI以後、そしてこの記事で提案する `shutter` を使ったAI以後の3つのフローを並べてみます。
 
@@ -50,7 +50,7 @@ AI以後の2列を見ると、振る舞いの確認は、`shutter` の有無に�
 
 https://zenn.dev/koji_1009/articles/894dee0c6ba493
 
-`shutter` は差分をAI向けに数値で出力するので、修正前後で差がないこと(=デグレがないこと)のチェックもバッチリです。^[もしも足りないものがあれば、Issueを立ててください。] 表示用の一時データを作るのはAIがサクッとやってくれるので、AIによる開発にそのまま組み込める印象です。
+`shutter` は差分をAI向けに数値で出力するので、修正前後で差がないこと（＝デグレがないこと）のチェックもバッチリです。^[もしも足りないものがあれば、Issueを立ててください。] 表示用の一時データを作るのはAIがサクッとやってくれるので、AIによる開発にそのまま組み込める印象です。
 
 `shutter` が加わると、検証は次の3層になります。
 
@@ -76,7 +76,7 @@ AIに `shutter` を使わせるために、専用のプロンプトもスキル�
 
 > shutterを使ってください。-hで使い方を確認してください
 
-今のAIは `shutter` を知りません。このため、何らかの方法で教える必要があります。一応Dartのガイドに従いskillを同梱してありますが、気づくとは限りません。
+今のAIは `shutter` を知りません。このため、何らかの方法で教える必要があります。一応Dartのガイドに従いスキルを同梱してありますが、気づくとは限りません。
 
 そこで、`shutter -h` を実行すると、AIエージェントが `shutter` の使い方を把握できるようにしています。
 
@@ -191,18 +191,6 @@ https://github.com/koji-1009/shutter/pull/24
 ![PrimaryButtonのbefore・diff・afterを縦に並べた合成画像](/images/cdac2c0d3cb84f/composite_button.png =200x)
 
 横幅いっぱいに引き伸ばされた `LoginForm` のボタンは低くなっただけで、単体の `PrimaryButton` は幅も広がっています。同じ変更が、置かれた場所によってどう出るかが、2枚で分かります。また、特定のWidgetだけを撮影することも容易です。もう、修正前後でスクロール位置を調整する必要はありません。
-
-### 新機能
-
-iOSとして描画する `--platform ios` を追加したPRです。
-
-https://github.com/koji-1009/shutter/pull/39
-
-| `--platform android`（デフォルト） | `--platform ios` |
-| --- | --- |
-| ![Android: 矢印の戻るボタン、左寄せのタイトル、Materialのスイッチ](/images/cdac2c0d3cb84f/platform_android.png =320x) | ![iOS: シェブロンの戻るボタン、中央寄せのタイトル、Cupertinoのスイッチ](/images/cdac2c0d3cb84f/platform_ios.png =320x) |
-
-戻るボタン、タイトルの位置、スイッチが、iOSらしく描けているかが、画像を見ればすぐに分かります。
 
 ## おわりに
 
