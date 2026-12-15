@@ -180,9 +180,6 @@ if (res.status === 200) {
 ```
 
 戻り値は `{ status, data, response }` で、ステータスコードごとのunionです。`status` で絞り込むと、`data` の型もそのステータスのものになります。
-
-戻り値に `ok` は持たせていません。`fetch` の `ok` は2xxなら何でも `true` ですが、定義に書かれていない2xxや `default` のbodyは、定義が言う成功とは限らないからです。成功かどうかも、`status` で判断します。
-
 OpenAPIに書かれていないステータスも、`data` が `unknown` の結果としてunionに含まれます。定義に200と404しかなくても、ゲートウェイが502を返すことはあるからです。そのため、`if (res.status === 200)` の `else` で `data` を読むと `unknown` になります。bodyを読むときは、`status` で書かれたステータスに絞り込みます。
 
 パスやパラメーターを間違えると、型エラーになります。
@@ -350,6 +347,8 @@ export function useApiQuery200<Path extends PathsOf<paths, "get">>(
   });
 }
 ```
+
+`StatusResult<R, S>` と `NotStatusResult<R, S>` は、`res.status === S` と `res.status !== S` で残る結果の型です（`S` を省くと200）。`4XX` のような範囲や `default` がカバーするステータスも、その側に含まれます。
 
 ## 設計で考えたこと
 
